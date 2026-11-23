@@ -568,6 +568,28 @@ int i = 1;
 st a = {i};
 // error: non-constant-expression cannot be narrowed
 // from type 'int' to 'unsigned int' in initializer list
+// ============================================================
+struct st1 {
+    explicit st1(int) { }
+};
+
+struct st2 {
+    st2(int) { }
+};
+
+struct st3 {
+    void operator()(const st1 &) const { }
+    void operator()(const st2 &) const { }
+};
+int main() {
+    st3{}({1});
+    return 0;
+}
+// GCC 中编译报错：
+// error: call of '(st3)' is ambiguous
+// candidate 1: 'void st3::operator()(const st1&) const'
+// candidate 2: 'void st3::operator()(const st2&) const'
+// Clang 中编译通过
 ```
 
 ***
