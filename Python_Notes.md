@@ -8,147 +8,180 @@ Python中的所有名称都是绑定在实体对象上。整数、浮点数、�
 
 ## 作用域
 
-Python中的变量名称作用域可以划分为四个部分：
+Python中的名称查找顺序为：**L(local)** -> **E(enclosing)** -> **G(global)** -> **B(built-in)**。
 
-+ 全局（非函数内也非类内）
+1. Local
 
-  定义在全局的变量名称会出现在`globals()`函数返回的字典里。
+   Local 层级会在语句当前所在的函数内前向查找 local 变量。
 
-  ```python
-  a = 1
-  b = {}
-  print(globals())
-  # {... 'a': 1, 'b': {}}
-  ```
+   > 只要函数定义内进行了名称绑定，那么该名称对应的变量就是 local 变量。
+   >
+   > 即使名称绑定的语句在未执行到的条件分支，该名称对应的变量依然会被视作 local 变量。
 
-+ 函数内
+   ```python
+   s = "in global"
 
-  定义在函数内的变量名称会出现在`locals()`函数返回的字典里。
+   def fn():
+       s = "in enclosing"
+       def inner(cond=False):
+           if cond:
+               s = "in local"
+           print(s)
+       return inner
 
-  ```python
-  def fn():
-      a = 1
-      print(locals())
-  fn()
-  # {'a': 1}
-  ```
+   fn()()
+   # UnboundLocalError: cannot access local variable 's'
+   # where it is not associated with a value
+   ```
 
-  在函数内使用关键字`global`声明变量名称时，可以将该变量名称绑定到同名的全局变量名称上。此时该变量名称不会出现在`locals()`函数返回的字典里。
+   查看 local 变量可以用 `locals()` 函数，该函数返回的是当前语句之前能访问到的所有 local 变量的快照字典，修改这个字典对 local 变量无影响（区别于 `globals()` 函数返回的字典）。
 
-  ```python
-  g = 1
-  def fn():
-      global g
-      print(locals())
-  fn()
-  # {}
-  ```
+   > + 普通的 `for` 循环不会创建新的作用域：
+   >
+   >   ```python
+   >   i = 0
+   >   for i in range(5):
+   >       pass
+   >   print(i) # 4
+   >   ```
+   >
+   > + 列表推导式中的 `for` 循环会创建新的作用域（从 Python 3 开始）：
+   >
+   >   ```python
+   >   i = 0
+   >   l = [0 for i in range(5)]
+   >   print(i) # 0
+   >   ```
 
-  注意当在函数内使用关键字`global`声明变量名称时，在当前函数内且声明语句前的代码中不能出现对该变量名称的读写操作。
+2. Enclosing
 
-  ```python
-  g = 1
-  def fn():
-      # 在声明 global g 前的读操作：
-      # print(g)
-      # SyntaxError: name 'g' is used prior to global declaration
-      # 在声明 global g 前的写操作：
-      # g = 2
-      # SyntaxError: name 'g' is assigned to before global declaration
-      global g
-  fn()
-  ```
+   Enclosing 层级会查找语句所在的函数的外层函数内绑定的变量名称，查找顺序为从内层函数逐渐扩展到最外层函数，待查找的名称在外层函数中的定义允许在语句所在的内层函数的定义之后。
 
-  函数内可以嵌套函数的定义。在内层函数中使用与外层函数中同名的变量名称时，如果在内层函数中第一次出现时是：
+   ```python
+   def fn():
+       def inner():
+           nonlocal s
+           print(s)
+       s = "cell variable"
+       return inner
+   fn()()
+   ```
 
-  + 读场景：视为将该变量名称作为闭包变量来处理，内层函数和外层函数共同使用。
-  + 写场景：视为内层函数作用域内独立的变量名称，此后使用该变量名称与外层函数无关。
+3. Global
 
-  在内层函数内使用关键字`nonlocal`声明变量名称时，可以将该变量名称绑定到同名的最内层外围局部变量名称上。此时该变量名称仍会出现在`locals()`函数返回的字典里，因为该变量是作为闭包变量被内层函数和外层函数共同使用。
+   Global 层级会查找全局绑定的变量名称，待查找的名称允许在语句所在的函数定义之后（需要在函数实际调用之前）。
 
-  ```python
-  def fn():
-      i = 1
-      not_use = 2
-      def gn():
-          nonlocal i
-          print(locals())
-      gn()
-      # {'i': 1}
-      print(gn.__closure__)
-      # (<cell at 0x1051ba890: int object at 0x100b3a318>,)
+   > 只要全局内进行了名称绑定，那么该名称对应的变量就是 global 变量。
 
-      j = 1
-      def hn():
-          j = 2
-          def kn():
-              nonlocal j
-              j = 3
-          kn()
-          print(j)
-      hn()
-      # 3
-      print(j)
-      # 1
-  fn()
-  ```
+   查看 global 变量可以用 `globals()` 函数，该函数返回的是当前语句之前能访问到的所有 global 变量（以及再加上一些默认名称）的字典，修改这个字典对 global 变量实际的值有影响（区别于 `locals()` 函数返回的快照字典）。
 
-  注意当在内层函数内使用关键字`nonlocal`声明变量名称时，在当前函数内且声明语句前的代码中不能出现对该变量名称的读写操作。
+   ```python
+   def fn():
+       print(s)
+   s = "in global"
+   fn() # in global
+   globals()['s'] = 'changed s'
+   fn() # changed s
+   ```
 
-  ```python
-  def fn():
-      a = 1
-      def gn():
-          # 在声明 nonlocal a 前的读操作：
-          # print(a)
-          # SyntaxError: name 'a' is used prior to nonlocal declaration
-          # 在声明 nonlocal a 前的写操作：
-          # a = 2
-          # SyntaxError: name 'a' is assigned to before nonlocal declaration
-          nonlocal a
-  fn()
-  ```
+4. Built-in
 
-  函数默认参数绑定的默认值只会在定义函数时首次初始化，其后不会再初始化。
+> + 在函数内使用关键字`global`声明变量名称时，可以将该变量名称绑定到同名的全局变量名称上。此时该变量名称不会出现在`locals()`函数返回的字典里。
+>
+>   ```python
+>   g = 1
+>   def fn():
+>       global g
+>       print(locals())
+>   fn()
+>   # {}
+>   ```
+>
+>   注意当在函数内使用关键字`global`声明变量名称时，在当前函数内且声明语句前的代码中不能出现对该变量名称的读写操作。
+>
+>   ```python
+>   g = 1
+>   def fn():
+>       # 在声明 global g 前的读操作：
+>       # print(g)
+>       # SyntaxError: name 'g' is used prior to global declaration
+>       # 在声明 global g 前的写操作：
+>       # g = 2
+>       # SyntaxError: name 'g' is assigned to before global declaration
+>       global g
+>   fn()
+>   ```
+>
+> + 在内层函数内使用关键字`nonlocal`声明变量名称时，可以将该变量名称绑定到同名的最内层外围局部变量名称上。此时该变量名称仍会出现在`locals()`函数返回的字典里。
+>
+>   ```python
+>   def fn():
+>       i = 1
+>       not_use = 2
+>       def gn():
+>           nonlocal i
+>           print(locals())
+>       gn()
+>       # {'i': 1}
+>       print(gn.__closure__)
+>       # (<cell at 0x1051ba890: int object at 0x100b3a318>,)
+>
+>       j = 1
+>       def hn():
+>           j = 2
+>           def kn():
+>               nonlocal j
+>               j = 3
+>           kn()
+>           print(j)
+>       hn()
+>       # 3
+>       print(j)
+>       # 1
+>   fn()
+>   ```
+>
+>   注意当在内层函数内使用关键字`nonlocal`声明变量名称时，在当前函数内且声明语句前的代码中不能出现对该变量名称的读写操作。
+>
+>   ```python
+>   def fn():
+>       a = 1
+>       def gn():
+>           # 在声明 nonlocal a 前的读操作：
+>           # print(a)
+>           # SyntaxError: name 'a' is used prior to nonlocal declaration
+>           # 在声明 nonlocal a 前的写操作：
+>           # a = 2
+>           # SyntaxError: name 'a' is assigned to before nonlocal declaration
+>           nonlocal a
+>   fn()
+>   ```
 
-  ```python
-  def fn(l=[]):
-      l.append('a')
-      print(l)
-  fn()
-  # ['a']
-  fn()
-  # ['a', 'a']
-  ```
+***
 
-+ 类内
+函数默认参数绑定的默认值只会在定义函数时首次初始化，其后不会再初始化。
 
-  类内成员变量名称绑定的默认值只会在定义类时首次初始化，其后不会再初始化
+```python
+def fn(l=[]):
+    l.append('a')
+    print(l)
+fn()
+# ['a']
+fn()
+# ['a', 'a']
+```
 
-  ```python
-  class cl:
-      l = []
-  a = cl()
-  a.l.append('a')
-  b = cl()
-  print(b.l)
-  # ['a']
-  ```
+类内成员变量名称绑定的默认值只会在定义类时首次初始化，其后不会再初始化
 
-+ 列表推导式中
-
-    列表推导式中的变量名称作用域仅在该推导式内生效
-
-    ```python
-    i = 0
-    l = [i for i in range(5)]
-    print(i) # 0
-
+```python
+class cl:
     l = []
-    for i in range(5):
-        l.append(i)
-    print(i) # 4
-    ```
+a = cl()
+a.l.append('a')
+b = cl()
+print(b.l)
+# ['a']
+```
 
 ***
 
