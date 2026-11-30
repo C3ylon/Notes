@@ -585,6 +585,40 @@ inner = fn(2)
 inner() # 1 2
 ```
 
+也可以用类的形式模拟实现：
+
+```python
+class ValWrapper:
+    def __init__(self, val):
+        self.val = val
+
+class Inner1:
+    def __init__(self, closure: tuple[ValWrapper, ValWrapper]):
+        self.closure = closure
+
+    def __call__(self):
+        print(self.closure[0].val, self.closure[1].val)
+
+class Inner2:
+    def __init__(self, closure: tuple[ValWrapper]):
+        self.closure = closure
+
+    def __call__(self):
+        print(self.closure[0].val)
+
+def fn(n: int | str):
+    cell_0 = ValWrapper(1)
+    cell_1 = ValWrapper(n)
+    inner1 = Inner1((cell_0, cell_1))
+    inner2 = Inner2((cell_1,))
+    cell_1.val = str(cell_1.val)
+    return inner1, inner2
+
+inner1, inner2 = fn(2)
+inner1() # 1 2
+inner2() # 2
+```
+
 ***
 
 Python 装饰器：
