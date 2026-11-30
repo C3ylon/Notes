@@ -1060,3 +1060,17 @@ caller(a.call, "bingo")
 ```
 
 ***
+
+海象运算符`:=`（**赋值表达式**，Python 3.8引入）可以用于在推导式中给某个对象绑定一个变量名，且绑定的变量名在该推导式之外可见。由于其运算符优先级非常低（仅高于`,`），因此在使用时往往会在表达式两端加上`()`（`if`、`while`的条件语句中使用时可以省略`()`）。为了避免某些语法上的歧义，可用范围远远局限于普通的`=`。
+
+```python
+def heavy_count(n):
+    return (-1)**n * n
+
+l1 = [heavy_count(i) for i in range(5) if heavy_count(i) > 0]
+l2 = [y for i in range(5) if (y := heavy_count(i)) > 0] # 减少一次函数调用的开销
+
+print(y) # 4
+```
+
+***
