@@ -616,6 +616,13 @@ st2 b = {{st0{}}};
 // candidate 1: 'st2::st2(const st1&)'
 // candidate 2: 'constexpr st2::st2(const st2&)'
 // candidate 3: 'constexpr st2::st2(st2&&)'
+//
+// 当 st2 的构造函数声明为 explicit 时
+// GCC 13.2 之前的版本会报错 ambiguous
+// GCC 13.2 及之后的版本能正常编译通过，这是针对 CWG 2735 做出的妥协性修改
+// 不再严格按照 CWG 1228 的规则进行判定：
+// 重载决议阶段当拷贝/移动构造函数需要通过非法调用 explicit 声明的构造函数
+// 才能匹配时，降低拷贝/移动构造函数的匹配优先级，而不是直接触发二义性调用
 ```
 
 ***
