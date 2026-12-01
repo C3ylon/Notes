@@ -17,22 +17,24 @@ Python中的名称查找顺序为：**L(local)** -> **E(enclosing)** -> **G(glob
    > 只要函数定义内进行了名称绑定，那么该名称对应的变量就是 local 变量。
    >
    > 即使名称绑定的语句在未执行到的条件分支，该名称对应的变量依然会被视作 local 变量。
-
-   ```python
-   s = "in global"
-
-   def fn():
-       s = "in enclosing"
-       def inner(cond=False):
-           if cond:
-               s = "in local"
-           print(s)
-       return inner
-
-   fn()()
-   # UnboundLocalError: cannot access local variable 's'
-   # where it is not associated with a value
-   ```
+   >
+   > ```python
+   > s = "in global"
+   >
+   > def fn():
+   >     s = "in enclosing"
+   >     def inner(cond=False):
+   >         print(s)
+   >         if cond:
+   >             s = "in local"
+   >     return inner
+   >
+   > fn()()
+   > # UnboundLocalError: cannot access local variable 's'
+   > # where it is not associated with a value
+   > ```
+   >
+   > 其底层逻辑是 python 在处理函数时会编译字节码，因此必须在函数还未执行时就决定好读取变量的方式。读取 local 变量对应的字节码是 `LOAD_FAST` | `LOAD_DEREF`，读取 global 变量对应的字节码是 `LOAD_GLOBAL`。
 
    查看 local 变量可以用 `locals()` 函数，该函数返回的是当前语句之前能访问到的所有 local 变量的快照字典，修改这个字典对 local 变量无影响（区别于 `globals()` 函数返回的字典）。
 
