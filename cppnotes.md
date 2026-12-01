@@ -3776,7 +3776,7 @@ C++中的可变参数包：
 >
 > ```C++
 > template <typename... Ret>
-> void fn(Ret(*(...)())...) {
+> void fn(Ret(*(...))()...) {
 > }
 > ```
 
