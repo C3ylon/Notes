@@ -16,12 +16,33 @@
 
 + 名称按 **LEGB** 顺序查找，找到即停止：
 
-  | 缩写 | 含义 | 说明 |
-  | --- | --- | --- |
-  | L | Local | 当前函数的局部作用域 |
-  | E | Enclosing | 外层函数作用域（由内向外逐层） |
-  | G | Global | 当前模块的全局作用域 |
-  | B | Built-in | 内置作用域（`builtins` 模块，如 `len`、`print`） |
+  | 缩写 | 含义 | 说明 | 加载指令 |
+  | --- | --- | --- | --- |
+  | L | Local | 当前函数的局部作用域 | `LOAD_FAST` |
+  | E | Enclosing | 外层函数作用域（由内向外逐层） | `LOAD_DEREF` |
+  | G | Global | 当前模块的全局作用域 | `LOAD_GLOBAL` |
+  | B | Built-in | 内置作用域（`builtins` 模块，如 `len`、`print`） | `LOAD_GLOBAL` |
+
++ L 和 E 在编译期就已确定；G 和 B 共用同一条指令，到运行时才区分。
+
+### 编译期的名称分类与字节码
+
+编译器会把函数内出现的每个名称归入下表中的一类，并生成对应的字节码指令。以下字节码以 Python 3.12 为例，不同版本的指令名和细节略有差异。
+
++ 查看方式：`dis.dis(f)` 查看字节码；`f.__code__` 上的 `co_varnames`、`co_cellvars`、`co_freevars`、`co_names` 查看各类名称。
+
++ 分类：
+
+  | 类型 | 判定 | 代码对象属性 | 加载/存储指令 |
+  | --- | --- | --- | --- |
+  | 局部变量 | 在本函数内绑定，且未被内层函数引用 | `co_varnames` | `LOAD_FAST` / `STORE_FAST` |
+  | 单元变量（cell variable） | 在本函数内绑定，且被内层函数引用 | `co_cellvars` | `LOAD_DEREF` / `STORE_DEREF` |
+  | 自由变量（free variable） | 在本函数内使用，但绑定在外层函数 | `co_freevars` | `LOAD_DEREF` / `STORE_DEREF` |
+  | 全局变量 | 其余名称，或被 `global` 声明（内置名称也属此类） | `co_names` | `LOAD_GLOBAL` / `STORE_GLOBAL` |
+
+  + `co_names` 里还包含属性名、方法名等，不只是全局名称。
+  + 函数的参数是特殊的局部变量。如果参数被内层函数引用，它会同时出现在 `co_varnames` 和 `co_cellvars` 里。
+  + 模块级和类体内的名称不属于上表，它们存放在命名空间字典中，用 `LOAD_NAME` / `STORE_NAME` 访问。
 
 ### L：局部作用域（Local）
 
@@ -56,6 +77,48 @@
   fn()
   ```
 
++ 这一规则在字节码上的体现：编译器不管 `if` 分支运行时会不会走到，只要函数体内存在绑定，读取就会被编译成局部变量的加载指令。
+
+  ```python
+  s = "bingo"
+  def fn():
+      def inner(cond=False):
+          if cond:
+              s = "nop"   # 对比：写上 / 不写这一行
+          print(s)
+      return inner
+
+  fn()()
+  ```
+
+  写了 `s = "nop"`（节选）：
+
+  ```asm
+  LOAD_FAST        cond
+  POP_JUMP_IF_FALSE
+  LOAD_CONST       'nop'
+  STORE_FAST       s
+  LOAD_GLOBAL      print
+  LOAD_FAST_CHECK  s        ← 局部变量
+  CALL             1
+  ```
+
+  没写：
+
+  ```asm
+  LOAD_GLOBAL      print
+  LOAD_GLOBAL      s        ← 全局变量
+  CALL             1
+  ```
+
+  | | 写了 `s = "nop"` | 没写 |
+  | --- | --- | --- |
+  | `co_varnames` | `('cond', 's')` | `('cond',)` |
+  | `co_names` | `('print',)` | `('print', 's')` |
+  | `fn()()` 的结果 | `UnboundLocalError` | 打印 `bingo` |
+
+  `LOAD_FAST_CHECK` 是 3.12 引入的：编译器无法证明该局部变量一定已赋值时，用它在运行时检查，未赋值就抛 `UnboundLocalError`。
+
 ### E：外层函数作用域（Enclosing）
 
 + 函数内可以嵌套函数定义。内层函数中，如果某名称**只被读取、从未绑定**，它就是**自由变量（闭包变量）**，由内外层函数共同使用。自由变量会出现在内层函数的 `locals()` 和 `__closure__` 中。
@@ -72,6 +135,35 @@
   fn()
   ```
 
++ 同一个被捕获的变量，在两侧的叫法不同：
+  + 在**定义它的外层函数**看来，它是**单元变量**（`co_cellvars`）：这个局部变量被内层函数引用了，因此存放在一个 cell 对象里，不再是普通局部变量。
+  + 在**使用它的内层函数**看来，它是**自由变量**（`co_freevars`）。
+  + 两者指向同一个 cell 对象，内层函数的 `__closure__` 就是它所有自由变量对应的 cell 组成的元组。
+
++ **中间层会"透传"**：最内层函数用了祖父函数的变量时，中间那层即使自己不用，也会把它列为自由变量，否则 cell 传不下去。
+
+  ```python
+  def outer():
+      a = 1                  # 被内层引用 → 单元变量
+      b = 2                  # 普通局部变量
+      def mid():
+          def inner():
+              return a + g   # a 是自由变量，g 是全局变量
+          return inner
+      return mid
+
+  m = outer()
+  i = m()
+  print(outer.__code__.co_varnames)      # ('b', 'mid')
+  print(outer.__code__.co_cellvars)      # ('a',)
+  print(m.__code__.co_freevars)          # ('a',)，mid 透传
+  print(i.__code__.co_freevars)          # ('a',)
+  print(i.__code__.co_names)             # ('g',)
+  print(i.__closure__[0].cell_contents)  # 1
+  ```
+
++ 方法里用到 `super()` 或 `__class__` 时，编译器会隐式添加一个名为 `__class__` 的自由变量。
+
 + 如果该名称在内层函数体内**任意位置被绑定**，它就是内层函数自己的局部变量，与外层同名变量无关；在绑定之前读取会抛出 `UnboundLocalError`。
 
   ```python
@@ -84,7 +176,7 @@
   outer()
   ```
 
-+ 在内层函数中使用 `nonlocal` 声明名称，可以让内层函数**重新绑定**最近的外层**函数**作用域（不含全局和类作用域）中的同名变量。该变量依然是自由变量，因此仍会出现在 `locals()` 中。
++ 在内层函数中使用 `nonlocal` 声明名称，可以让内层函数**重新绑定**最近的外层**函数**作用域（不含全局和类作用域）中的同名变量。该变量依然是自由变量，因此仍会出现在 `locals()` 中；即使内层函数只写不读，它也是自由变量，写入时用的是 `STORE_DEREF`。
 
   ```python
   def fn():
@@ -139,9 +231,11 @@
   print([f() for f in fs])  # [0, 1, 2]
   ```
 
++ 术语说明：Python 官方文档（执行模型一章）说"在代码块中使用但未在其中定义的变量是自由变量"，字面上连全局变量也包括在内。而在 CPython 的实现和代码对象的 `co_freevars` 里，"自由变量"专指**外层函数**中的变量，全局变量另算。本笔记采用后一种说法。
+
 ### G：全局作用域（Global）
 
-+ 全局严格说是**模块级**作用域，每个模块有自己的全局作用域（非函数内也非类内）。定义在模块级的变量名称会出现在 `globals()` 返回的字典里。
++ 全局严格说是**模块级**作用域，每个模块有自己的全局作用域（非函数内也非类内）。定义在模块级的变量名称会出现在 `globals()` 返回的字典里。模块级代码用 `LOAD_NAME` / `STORE_NAME` 访问名称。
 
   ```python
   a = 1
@@ -150,7 +244,7 @@
   # {... 'a': 1, 'b': {}}
   ```
 
-+ 函数内**仅读取**全局变量不需要任何声明。要在函数内**重新绑定**全局变量，需要使用 `global` 声明。声明后，赋值作用于全局变量（全局中尚不存在时会创建它），该名称也不会出现在 `locals()` 中。
++ 函数内**仅读取**全局变量不需要任何声明，读取会被编译成 `LOAD_GLOBAL`。要在函数内**重新绑定**全局变量，需要使用 `global` 声明（对应 `STORE_GLOBAL`）。声明后，赋值作用于全局变量（全局中尚不存在时会创建它），该名称也不会出现在 `locals()` 中。
 
   ```python
   g = 1
@@ -180,18 +274,40 @@
 ### B：内置作用域（Built-in）
 
 + 内置名称（`len`、`print`、`list` 等）定义在 `builtins` 模块中，是查找的最后一站。
-+ 它们可以被其他作用域的同名变量**遮蔽**，要避免用内置名称做变量名：
+
++ **全局和内置名称都用 `LOAD_GLOBAL`**，编译器无法区分它们。运行时的查找过程是：先查当前函数的全局字典（`f.__globals__`），没找到再查内置字典（`builtins.__dict__`），都没有则抛 `NameError`。
+
++ 因此全局（或其他命名空间）中的同名变量会**遮蔽**内置名称，但**字节码完全不变**：
+
+  ```python
+  def f():
+      return len([1, 2])
+
+  print(f())     # 2，从内置找到 len
+  len = lambda x: 0
+  print(f())     # 0，全局的 len 遮蔽了内置的
+  del len
+  print(f())     # 2，删掉后又回到内置的
+  ```
+
+  三次调用执行的是同一份字节码。查找发生在运行时，所以即使 `len = ...` 写在 `f` 定义之后，甚至通过 `mod.len = ...`、`globals()['len'] = ...` 设置，也会生效。要避免用内置名称做变量名：
 
   ```python
   list = [1, 2]
   list(range(3))  # TypeError: 'list' object is not callable
   ```
 
++ 内置名称没有专门的存储指令：赋值总是绑定到某个命名空间，不会写进 `builtins`。
+
++ 补充：
+  + Python 3.11 以后，解释器会在热点代码上把 `LOAD_GLOBAL` 自动特化为 `LOAD_GLOBAL_MODULE`（命中全局）或 `LOAD_GLOBAL_BUILTIN`（命中内置），并用字典版本号校验缓存。这只是优化，语义不变；可用 `dis.dis(f, adaptive=True)` 在多次调用后查看。
+  + `dis` 输出里的 `NULL + print`：`LOAD_GLOBAL` 在后面要被调用时会顺带压入一个 `NULL`，这是调用约定的细节，不影响查找逻辑。
+
 ### 特殊作用域
 
 #### 类作用域
 
-+ 类体在执行 `class` 语句时执行**一次**。其中定义的是**类属性**，被所有实例共享。
++ 类体在执行 `class` 语句时执行**一次**。其中定义的是**类属性**，被所有实例共享。类体内用 `LOAD_NAME` / `STORE_NAME` 访问名称。
 
   ```python
   class Cl:
