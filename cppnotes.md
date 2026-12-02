@@ -3790,7 +3790,7 @@ C++中的可变参数包：
 > }
 > ```
 
-后随省略号且至少包含一个形参包的表达式被称作**模式**(*pattern*)，模式加上`...`即为包展开。模式与普通的语句可被`,`分隔开，但不会被`+`等符号分隔开。
+至少包含一个形参包的表达式被称作**模式**(*pattern*)，模式加上`...`即为包展开。模式与普通的语句可被`,`分隔开，但不会被`+`等符号分隔开。
 
 包展开时各个模式实例通常以`,`分隔，在对齐说明符`alignas`中则是以空格分隔。
 
@@ -3803,9 +3803,9 @@ struct Tuple {};
 template<typename T1, typename T2>
 struct Pair {};
 
-template<class... Args1>
+template<typename... Args1>
 struct zip {
-    template<class... Args2>
+    template<typename... Args2>
     struct with {
         using type = Tuple<Pair<Args1, Args2>...>;
     };
@@ -3825,19 +3825,19 @@ using pack1 = zip<short, int>::with<unsigned short, unsigned>::type;
 #include <iostream>
 #include <string>
 
-template<class... Args>
+template<typename... Args>
 std::string h(Args... args) {
     std::string res = "|";
     res += (std::string(args) + ... + "|");
     return res;
 }
 
-template<class... Args>
+template<typename... Args>
 void g(Args... args) {
     ((std::cout << args << std::endl), ...);
 }
 
-template<class... Args>
+template<typename... Args>
 void f(Args... args) {
     g(args + h(args...)...);
     // 展开为：
@@ -3850,6 +3850,58 @@ int main() {
     // b|abc|
     // c|abc|
     return 0;
+}
+```
+
+包展开的常见场景：
+
++ 函数 / 模板的参数列表
++ 直接初始化的 `()` 中 / 列表初始化的 `{}` 中
++ lambda 表达式的捕获列表 `[]` 中
++ `alignas` 对齐说明符中
++ 基类列表和构造函数的初始值列表中
+
+```C++
+template<typename... T>
+struct Align {
+    alignas(T...) unsigned char buffer[128];
+};
+
+Align<int, short> a; // 展开后的对齐说明符是 alignas(int) alignas(short)
+```
+
+C++17 引入折叠表达式后，包展开也可以发生在折叠表达式中。
+
++ 一元右折叠：`(Args op ...)` 展开后为 `(Arg_1 op (... op (Arg_N-1 op Arg_N)))`
++ 一元左折叠：`(... op Args)` 展开后为 `(((Arg_1 op Arg_2) op ...) op Arg_N)`
++ 二元右折叠：`(Args op ... op I)` 展开后为 `(Arg_1 op (... op (Arg_N−1 op (Arg_N op I))))`
++ 二元左折叠：`(I op ... op Args)` 展开后为 `((((I op Arg_1) op Arg_2) op ...) op Arg_N)`
+
+折叠表达式的两端需要加上`()`。二元折叠和一元折叠的区别仅在于二元折叠多了一个初始值`I`。
+
+一元折叠用于长度为零的包展开时，只能使用下列运算符：
+
+1. 逻辑与(`&&`)，空包的值是 `true`
+2. 逻辑或(`||`)，空包的值是 `false`
+3. 逗号运算符(`,`)，空包的值是 `void()`
+
+```C++
+template <typename T>
+void print(T &&arg) {
+    cout << arg << endl;
+}
+
+template<typename... T>
+void fn(T &&...args) {
+    // 引入折叠表达式后的新写法：
+    (print(args), ...);
+}
+
+template<typename... T>
+void gn(T &&...args) {
+    // 老式实现：
+    int foo[] = { (print(args), 0)... };
+    (void)foo;
 }
 ```
 
