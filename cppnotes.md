@@ -3776,19 +3776,82 @@ C++中的可变参数包：
 说明一个形参包有两种形式：
 
 + 模板形参包：`typename... Args`，其中`Args`可用于包展开
-+ 函数形参包：`Args &&... args` | `const Args &... args`，其中`args`可用于包展开
++ 函数形参包：`Args &&...args` | `const Args &...args`，其中`args`可用于包展开
 
 > 注意在说明函数形参包时最好加上形参包的名字。因为`...`会与C风格的可变参数列表产生歧义。
 >
 > 如下代码，第一个`...`会被直接解析为可变参数列表，第二个`...`在gcc中被解析为包展开，而在clang中直接报错 *error: '...' must be innermost component of anonymous pack declaration.*
 >
-> 如果本意是让第一个`...`解析为函数形参包，则应显式加上形参包的名字，如`void fn(Ret(*(...f)())...)`，这样第二个`...`就会被解析为可变参数列表。
+> 如果本意是让第一个`...`解析为函数形参包，则应显式加上形参包的名字，如`void fn(Ret(*(... f)())...)`，这样第二个`...`就会被解析为可变参数列表。
 >
 > ```C++
 > template <typename... Ret>
 > void fn(Ret(*(...))()...) {
 > }
 > ```
+
+后随省略号且至少包含一个形参包的表达式被称作**模式**(*pattern*)，模式加上`...`即为包展开。模式与普通的语句可被`,`分隔开，但不会被`+`等符号分隔开。
+
+包展开时各个模式实例通常以`,`分隔，在对齐说明符`alignas`中则是以空格分隔。
+
+如果两个形参包在同一模式中出现，那么这两个形参包在包展开时长度必须相同且将同时展开。
+
+```C++
+template<typename...>
+struct Tuple {};
+
+template<typename T1, typename T2>
+struct Pair {};
+
+template<class... Args1>
+struct zip {
+    template<class... Args2>
+    struct with {
+        using type = Tuple<Pair<Args1, Args2>...>;
+    };
+};
+
+using pack1 = zip<short, int>::with<unsigned short, unsigned>::type;
+// 展开为：
+// Tuple<Pair<short, unsigned short>, Pair<int, unsigned int>>
+
+// using pack2 = zip<short>::with<unsigned short, unsigned>::type;
+// error: mismatched argument pack lengths while expanding 'Pair<Args1, Args2>'
+```
+
+如果一个包展开嵌套在另一个包展开中，那么在处理外层包展开时每次都会进行完整的内层包展开。
+
+```C++
+#include <iostream>
+#include <string>
+
+template<class... Args>
+std::string h(Args... args) {
+    std::string res = "|";
+    res += (std::string(args) + ... + "|");
+    return res;
+}
+
+template<class... Args>
+void g(Args... args) {
+    ((std::cout << args << std::endl), ...);
+}
+
+template<class... Args>
+void f(Args... args) {
+    g(args + h(args...)...);
+    // 展开为：
+    // g("a" + h("a", "b", "c"), "b" + h("a", "b", "c"), "c" + h("a", "b", "c"));
+}
+
+int main() {
+    f("a", "b", "c");
+    // a|abc|
+    // b|abc|
+    // c|abc|
+    return 0;
+}
+```
 
 ***
 
