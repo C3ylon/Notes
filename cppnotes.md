@@ -4904,14 +4904,19 @@ st2 a{ {} };
 // clang中编译正确
 // gcc中编译错误，error: converting to 'st1' from initializer list
 // would use explicit constructor 'st1::st1()'
-// 推测解析原理：
-// 对于gcc来说，列表不为空，匹配到 st2 的 std::initializer_list 构造函数，
-// 外层的 {} 相当于 std::initializer_list<st1>{} 的 {}，
-// 内层的 {} 相当于默认构造一个 st1 对象，因此出错，
+// 对于gcc来说，用于初始化 st2 的列表不为空
+// 内层的 {} 相当于默认构造一个 st1 对象
+// 虽然在构造 st1 对象时会非法调用到 explicit 构造函数
+// 但是重载决议阶段不会触发错误
+// 只有重载决议完成之后，进入真正调用最优匹配函数的阶段才会报错
 // 改为 st2 a{ std::initializer_list<st1>{} }; 即可正常编译
-// 对于clang来说，同样触发到与gcc相同的出错的地方，分歧点在于clang
-// 可以"回退"错误，把外层的 {} 当作列表初始化的 {}，
-// 内层的 {} 当作 std::initializer_list<st1>{}，因此能正常编译
+// 对于clang来说，在发现构造 st1 对象时会非法调用 explicit 构造函数
+// 在重载决议阶段clang就舍弃了这条调用路径
+// 随后把外层的 {} 当作列表初始化的 {}，
+// 内层的 {} 当作 std::initializer_list<st1>{}
+// 即一个空的 std::initializer_list<st1>，不会触发 st1 的任何构造
+// 因此clang能正常编译通过
+// 这个场景下gcc的实现更符合标准规范
 ```
 
 对于POD结构体而言，列表初始化最优先考虑POD式的初始化，而不会考虑类类型转换后再调用复制构造函数。
