@@ -4797,6 +4797,42 @@ int &&
 
 ***
 
+`std::initializer_list`是一个**只读**的轻量数组视图，本身并不是一个真正的容器，不储存元素，只是指向一个由编译器自动构造的 `const T[N]` 数组。
+
+`std::initializer_list`的数据成员仅有两个，一个是指向底层数组的指针，一个是底层数组的长度。因此在按值传递给函数时开销非常小，通常直接按值传参即可。
+
+`std::initializer_list`的函数成员仅有三个，`size()`，`begin()`，`end()`。构造函数是私有的，编译器对其有内建支持，可以调用到私有的构造函数。
+
+```C++
+std::initializer_list<int> il = {1, 2, 3};
+// 大致等价于：
+// const int _M_array[3] = {1, 2, 3};
+// std::initializer_list<int> il(_M_array, 3);
+```
+
+`std::initializer_list`绑定的底层数组的生命周期与`initializer_list`对象本身相同，可以类比于把`const T &`绑定到临时对象上的生命周期延长规则。
+
+```C++
+struct st0 {
+    st0(int) { }
+};
+
+void ok() {
+    std::initializer_list<st0> il = {1, 2, 3};
+    use(il);                      // OK，il 生命周期内底层数组有效
+}
+
+std::initializer_list<st0> bad() {
+    return {1, 2, 3};             // 悬空，函数返回后底层数组已销毁
+}
+
+struct st1 {
+    std::initializer_list<st0> il;
+    st1() : il{1, 2, 3} {}        // 悬空，构造函数结束时底层数组已销毁
+```
+
+***
+
 `std::initializer_list`在类构造函数中时，列表初始化该类的匹配优先级：
 
 + 当**列表不为空**时，只要是能够匹配到`std::initializer_list`的情况下最优先匹配该构造函数，而不会考虑匹配其他的构造函数。
