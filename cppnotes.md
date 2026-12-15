@@ -3544,6 +3544,9 @@ C++11中析构函数默认带有`noexcept`，即使没有显式标注出来。�
 
 通常情况下大多数场景都不必特意标注`noexcept`，唯有在创建移动构造函数和移动赋值运算符函数时必须标注`noexcept`，以提高自定义类在STL容器中的性能。
 
++ 如果一个函数被标注为`noexcept`或编译器可以根据已有信息推断其不会抛出异常，那么当它被调用时，调用方不会再考虑调用这个函数过程中触发异常时需要清理调用方内此前定义的带有非平凡析构函数的局部类对象的场景。
++ 如果一个函数被标注为`noexcept`，那么当它调用其他函数时，会增加对任何场景下的异常都触发`std::terminate`的实现。
+
 从C++17开始，`noexcept`正式成为函数类型(*function type*)的一部分，函数指针的类型检查变得更加严格：
 
 + 带有`noexcept`的函数指针只能指向`noexcept`标注的函数
@@ -3563,7 +3566,7 @@ int main() {
 
     void (st::*p2)() const = &st::fn1;
 
-    // void (st::*p3)() const noexcept= &st::fn2;
+    // void (st::*p3)() const noexcept = &st::fn2;
     // error: different exception specifications
     // a value of type "void (st::*)() const" cannot be used to initialize
     // an entity of type "void (st::*)() const noexcept"
